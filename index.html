@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>UNO 手机版 - 纯前端</title>
+    <style>
+        :root {
+            --bg-color: #1e272e;
+            --card-red: #ff3f34;
+            --card-blue: #1e90ff;
+            --card-green: #05c46b;
+            --card-yellow: #ffdd59;
+            --card-wild: #2f3542;
+        }
+
+        body {
+            margin: 0; padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg-color);
+            color: white;
+            overflow-x: hidden;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        /* 顶部对手信息区 */
+        #opponents-container {
+            display: flex;
+            justify-content: space-around;
+            background: rgba(0,0,0,0.3);
+            padding: 10px 5px;
+            font-size: 13px;
+        }
+        .opp-stat {
+            padding: 5px 10px;
+            border-radius: 8px;
+            text-align: center;
+            border: 1px solid transparent;
+        }
+        .opp-stat.active {
+            border-color: yellow;
+            background: rgba(255,255,0,0.1);
+        }
+
+        /* 中央公共区 */
+        #game-middle {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 20px;
+        }
+
+        #deck-area {
+            display: flex;
+            align-items: center;
+            gap: 30px;
+        }
+
+        /* 卡牌基础样式 */
+        .card {
+            width: 65px;
+            height: 95px;
+            border-radius: 8px;
+            border: 2px solid white;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            box-shadow: 0 3px 6px rgba(0,0,0,0.3);
+            position: relative;
+            background-color: white;
+            transition: transform 0.1s;
+            flex-shrink: 0; /* 严禁压缩卡牌宽度 */
+        }
+
+        .card-val {
+            font-size: 26px;
+            font-weight: bold;
+            color: white;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+        }
+
+        /* 颜色类 */
+        .red { background-color: var(--card-red); }
+        .blue { background-color: var(--card-blue); }
+        .green { background-color: var(--card-green); }
+        .yellow { background-color: var(--card-yellow); }
+        .wild { background-color: var(--card-wild); }
+        .back { background: linear-gradient(135deg, #d63031 0%, #2d3436 100%); }
+
+        /* 变色牌图标 */
+        .wild-box {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            width: 30px;
+            height: 30px;
+            border: 1px solid white;
+        }
+        .wd { width: 15px; height: 15px; }
+        .wd.r { background: var(--card-red); }
+        .wd.b { background: var(--card-blue); }
+        .wd.g { background: var(--card-green); }
+        .wd.y { background: var(--card-yellow); }
+
+        /* 玩家操作区 */
+        #player-area {
+            background: rgba(255,255,255,0.05);
+            padding: 15px 10px;
+            max-height: 45vh;
+            overflow-y: auto; /* 牌太多时上下滚动 */
+            border-top: 2px solid #3d4e5e;
+        }
+
+        /* 核心：解决重叠问题 */
+        #player-hand {
+            display: flex;
+            flex-wrap: wrap; /* 自动换行 */
+            justify-content: center;
+            gap: 10px; /* 卡牌之间的固定间距，绝不重叠 */
+        }
+
+        .turn-hint {
+            text-align: center;
+            padding: 5px;
+            font-size: 14px;
+            color: #ffdd59;
+            font-weight: bold;
+        }
+
+        /* 弹窗遮罩 */
+        .overlay {
+            position: fixed; inset: 0;
+            background: rgba(0,0,0,0.9);
+            display: flex; justify-content: center; align-items: center;
+            z-index: 100;
+        }
+        .modal {
+            background: white; color: #333; padding: 25px;
+            border-radius: 15px; text-align: center; width: 80%;
+        }
+        button {
+            padding: 12px 20px; margin: 8px; font-size: 16px;
+            border: none; border-radius: 8px; background: #0984e3; color: white;
+        }
+
+        /* 提示 */
+        #toast {
+            position: fixed; top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.8); padding: 10px 20px;
+            border-radius: 20px; opacity: 0; transition: opacity 0.3s;
+            pointer-events: none; z-index: 1000;
+        }
+    </style>
+</head>
+<body>
+
+<div id="opponents-container"></div>
+
+<div id="game-middle">
+    <div id="deck-area">
+        <div class="card back" onclick="drawCardByPlayer()">
+            <div style="font-size:10px; color:white;">摸牌堆</div>
+        </div>
+        <div id="discard-pile"></div>
+    </div>
+    <div id="status-text" class="turn-hint">准备开始...</div>
+</div>
+
+<div id="player-area">
+    <div id="player-hand"></div>
+</div>
+
+<div id="toast">提示消息</div>
+
+<!-- 开始菜单 -->
+<div id="start-screen" class="overlay">
+    <div class="modal">
+        <h2 style="margin-top:0">UNO 手机对战</h2>
+        <p>请选择电脑人数：</p>
+        <button onclick="bootGame(1)">1 个电脑</button>
+        <button onclick="bootGame(2)">2 个电脑</button>
+        <button onclick="bootGame(3)">3 个电脑</button>
+    </div>
+</div>
+
+<!-- 选色菜单 -->
+<div id="color-screen" class="overlay" style="display:none">
+    <div class="modal">
+        <h3>打出万能牌！选个颜色：</h3>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+            <button style="background:var(--card-red)" onclick="setWildColor('red')">红色</button>
+            <button style="background:var(--card-blue)" onclick="setWildColor('blue')">蓝色</button>
+            <button style="background:var(--card-green)" onclick="setWildColor('green')">绿色</button>
+            <button style="background:var(--card-yellow); color:#333" onclick="setWildColor('yellow')">黄色</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const COLORS = ['red', 'blue', 'green', 'yellow'];
+    const VALS = ['0','1','2','3','4','5','6','7','8','9','Skip','Reverse','+2'];
+    
+    let deck = [], discardPile = [], players = [];
+    let curIdx = 0, dir = 1, active = false;
+
+    function showToast(m) {
+        const t = document.getElementById('toast');
+        t.innerText = m; t.style.opacity = 1;
+        setTimeout(() => t.style.opacity = 0, 1500);
+    }
+
+    function createDeck() {
+        deck = [];
+        COLORS.forEach(c => {
+            VALS.forEach(v => {
+                deck.push({c, v});
+                if(v !== '0') deck.push({c, v});
+            });
+        });
+        for(let i=0; i<4; i++) {
+            deck.push({c:'wild', v:'W'});
+            deck.push({c:'wild', v:'+4'});
+        }
+        deck.sort(() => Math.random() - 0.5);
+    }
+
+    function bootGame(n) {
+        document.getElementById('start-screen').style.display = 'none';
+        createDeck();
+        players = [{name:'你', hand:[], isAI:false}];
+        for(let i=1; i<=n; i++) players.push({name:'电脑'+i, hand:[], isAI:true});
+        
+        players.forEach(p => { for(let i=0; i<7; i++) p.hand.push(deck.pop()); });
+
+        let first = deck.pop();
+        while(first.c === 'wild') { deck.unshift(first); first = deck.pop(); }
+        discardPile = [first];
+        
+        active = true;
+        render();
+    }
+
+    function makeCardUI(card) {
+        const el = document.createElement('div');
+        el.className = `card ${card.c}`;
+        
+        if(card.c === 'wild') {
+            const box = document.createElement('div');
+            box.className = 'wild-box';
+            box.innerHTML = '<div class="wd r"></div><div class="wd b"></div><div class="wd g"></div><div class="wd y"></div>';
+            el.appendChild(box);
+            if(card.v === '+4') {
+                const t = document.createElement('div'); t.className='card-val'; t.innerText='+4';
+                el.appendChild(t);
+            }
+        } else {
+            const t = document.createElement('div');
+            t.className = 'card-val';
+            // 核心要求：跳过牌使用禁止图标
+            if(card.v === 'Skip') t.innerText = '🚫';
+            else if(card.v === 'Reverse') t.innerText = '🔄';
+            else t.innerText = card.v;
+            el.appendChild(t);
+        }
+        return el;
+    }
+
+    function render() {
+        // 渲染对手信息
+        const oppContainer = document.getElementById('opponents-container');
+        oppContainer.innerHTML = '';
+        for(let i=1; i<players.length; i++) {
+            const d = document.createElement('div');
+            d.className = `opp-stat ${curIdx === i ? 'active' : ''}`;
+            d.innerHTML = `<b>${players[i].name}</b><br>${players[i].hand.length}张`;
+            oppContainer.appendChild(d);
+        }
+
+        // 渲染弃牌堆
+        const disc = document.getElementById('discard-pile');
+        disc.innerHTML = '';
+        disc.appendChild(makeCardUI(discardPile[discardPile.length-1]));
+
+        // 渲染我的手牌 - 绝不重叠
+        const hand = document.getElementById('player-hand');
+        hand.innerHTML = '';
+        players[0].hand.forEach((card, i) => {
+            const cardUI = makeCardUI(card);
+            cardUI.onclick = () => playCard(0, i);
+            hand.appendChild(cardUI);
+        });
+
+        document.getElementById('status-text').innerText = (curIdx === 0) ? "轮到你出牌了" : `${players[curIdx].name} 正在思考...`;
+    }
+
+    function playCard(pIdx, cIdx) {
+        if(curIdx !== pIdx || !active) return;
+        
+        const card = players[pIdx].hand[cIdx];
+        const top = discardPile[discardPile.length-1];
+
+        const match = card.c === 'wild' || card.c === top.c || card.v === top.v;
+        if(!match) {
+            if(pIdx === 0) showToast("这张牌不能出哦");
+            return;
+        }
+
+        players[pIdx].hand.splice(cIdx, 1);
+        discardPile.push(card);
+
+        if(players[pIdx].hand.length === 0) {
+            render();
+            alert(players[pIdx].name + " 赢了！");
+            location.reload();
+            return;
+        }
+
+        if(card.c === 'wild') {
+            if(pIdx === 0) {
+                document.getElementById('color-screen').style.display = 'flex';
+            } else {
+                card.c = COLORS[Math.floor(Math.random()*4)];
+                finishTurn(card);
+            }
+        } else {
+            finishTurn(card);
+        }
+    }
+
+    function setWildColor(color) {
+        discardPile[discardPile.length-1].c = color;
+        document.getElementById('color-screen').style.display = 'none';
+        finishTurn(discardPile[discardPile.length-1]);
+    }
+
+    function finishTurn(card) {
+        let skip = false;
+        if(card.v === 'Skip') skip = true;
+        if(card.v === 'Reverse') {
+            if(players.length === 2) skip = true;
+            else dir *= -1;
+        }
+        if(card.v === '+2') { draw(getNextIdx(), 2); skip = true; }
+        if(card.v === '+4') { draw(getNextIdx(), 4); skip = true; }
+
+        if(skip) curIdx = getNextIdx();
+        curIdx = getNextIdx();
+        
+        render();
+        if(players[curIdx].isAI) setTimeout(aiPlay, 1000);
+    }
+
+    function getNextIdx() {
+        let i = curIdx + dir;
+        if(i >= players.length) i = 0;
+        if(i < 0) i = players.length - 1;
+        return i;
+    }
+
+    function draw(pIdx, n) {
+        for(let i=0; i<n; i++) {
+            if(deck.length === 0) {
+                const t = discardPile.pop();
+                deck = discardPile.sort(() => Math.random()-0.5);
+                discardPile = [t];
+            }
+            players[pIdx].hand.push(deck.pop());
+        }
+    }
+
+    function drawCardByPlayer() {
+        if(curIdx !== 0 || !active) return;
+        draw(0, 1);
+        showToast("你摸了一张牌");
+        curIdx = getNextIdx();
+        render();
+        if(players[curIdx].isAI) setTimeout(aiPlay, 1000);
+    }
+
+    function aiPlay() {
+        const hand = players[curIdx].hand;
+        const top = discardPile[discardPile.length-1];
+        let hit = -1;
+
+        // AI逻辑：先找能配对的颜色或数字，最后才出万能牌
+        for(let i=0; i<hand.length; i++) {
+            if(hand[i].c !== 'wild' && (hand[i].c === top.c || hand[i].v === top.v)) {
+                hit = i; break;
+            }
+        }
+        if(hit === -1) hit = hand.findIndex(c => c.c === 'wild');
+
+        if(hit !== -1) {
+            playCard(curIdx, hit);
+        } else {
+            draw(curIdx, 1);
+            showToast(players[curIdx].name + " 没牌，摸了一张");
+            curIdx = getNextIdx();
+            render();
+            if(players[curIdx].isAI) setTimeout(aiPlay, 1000);
+        }
+    }
+</script>
+</body>
+</html>
